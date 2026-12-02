@@ -1,10 +1,12 @@
 package com.example.musiccafe.ui
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,8 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.musiccafe.MainActivity
 import com.example.musiccafe.Playlist
-import com.example.musiccafe.copyUriToAppStorage
-import com.example.musiccafe.isSupportedAudioUri
 import com.example.musiccafe.loadDownloadedSongs
 import com.example.musiccafe.loadPlaylists
 import com.example.musiccafe.loadRecentlyPlayed
@@ -48,10 +49,21 @@ import com.example.musiccafe.addRecentlyPlayed
 import com.example.musiccafe.deleteDownloadedSong
 import com.example.musiccafe.deleteAllDownloadedSongs
 import com.example.musiccafe.loadImportedSongs
-import com.example.musiccafe.persistReadPermission
+import com.example.musiccafe.loadDriveImportedSongs
+import com.example.musiccafe.saveDriveImportedSongs
 import com.example.musiccafe.saveDownloadedSongs
 import com.example.musiccafe.savePlaylists
 import com.example.musiccafe.saveImportedSongs
+import com.example.musiccafe.DriveApiException
+import com.example.musiccafe.downloadDriveFile
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Scope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 @Composable
 fun MusicCafeApp(activity: MainActivity) {
@@ -59,6 +71,9 @@ fun MusicCafeApp(activity: MainActivity) {
     var selectedItem by remember { mutableStateOf("Home") }
     var isImportScreenOpen by remember { mutableStateOf(false) }
     var importedSongs by remember { mutableStateOf(loadImportedSongs(context)) }
+    var driveImportedSongs by remember {
+        mutableStateOf(loadDriveImportedSongs(context).filterValues { it in importedSongs })
+    }
     var playlists by remember { mutableStateOf(loadPlaylists(context)) }
     var recentlyPlayed by remember { mutableStateOf(loadRecentlyPlayed(context)) }
     var selectedPlaylist by remember { mutableStateOf<Playlist?>(null) }
@@ -69,9 +84,25 @@ fun MusicCafeApp(activity: MainActivity) {
     var isNowPlayingOpen by remember { mutableStateOf(false) }
     var downloadedSongs by remember { mutableStateOf(loadDownloadedSongs(context)) }
     var isDevicePickerOpen by remember { mutableStateOf(false) }
+    var isGoogleDriveScreenOpen by remember { mutableStateOf(false) }
+    var driveAccessToken by remember { mutableStateOf<String?>(null) }
+    var driveIsAuthorizing by remember { mutableStateOf(false) }
+    var driveAuthorizationError by remember { mutableStateOf<String?>(null) }
+    var driveImportingFileId by remember { mutableStateOf<String?>(null) }
+    var driveImportError by remember { mutableStateOf<String?>(null) }
+    var driveImportMessage by remember { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(importedSongs) {
         saveImportedSongs(context, importedSongs)
+        val activeDriveImports = driveImportedSongs.filterValues { it in importedSongs }
+        if (activeDriveImports != driveImportedSongs) {
+            driveImportedSongs = activeDriveImports
+        }
+    }
+
+    LaunchedEffect(driveImportedSongs) {
+        saveDriveImportedSongs(context, driveImportedSongs)
     }
 
     LaunchedEffect(downloadedSongs) {
@@ -88,23 +119,118 @@ fun MusicCafeApp(activity: MainActivity) {
         isDevicePickerOpen = granted
     }
 
-    val chooseGoogleDriveFiles = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        if (!isSupportedAudioUri(context.contentResolver, uri)) return@rememberLauncherForActivityResult
-        persistReadPermission(context, uri)
-        val savedUri = copyUriToAppStorage(context, uri)
-        if (savedUri != null) {
-            importedSongs = (importedSongs + savedUri).distinct()
-            downloadedSongs = downloadedSongs + savedUri
+    val driveAuthorizationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        driveIsAuthorizing = false
+        if (result.resultCode != Activity.RESULT_OK || result.data == null) {
+            driveAuthorizationError = "Google Drive access was not granted."
+        } else {
+            try {
+                val authorizationResult = Identity.getAuthorizationClient(activity)
+                    .getAuthorizationResultFromIntent(result.data!!)
+                val token = authorizationResult.accessToken
+                if (token.isNullOrBlank()) {
+                    driveAuthorizationError = "Google did not return a Drive access token."
+                } else {
+                    driveAccessToken = token
+                    driveAuthorizationError = null
+                }
+            } catch (exception: ApiException) {
+                driveAuthorizationError = exception.localizedMessage
+                    ?: "Couldn't authorize access to Google Drive."
+            }
         }
-        isImportScreenOpen = true
+    }
+
+    val authorizeGoogleDrive: () -> Unit = {
+        driveAuthorizationError = null
+        driveIsAuthorizing = true
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(
+                listOf(Scope("https://www.googleapis.com/auth/drive.readonly"))
+            )
+            .build()
+        Identity.getAuthorizationClient(activity)
+            .authorize(request)
+            .addOnSuccessListener { authorizationResult ->
+                if (authorizationResult.hasResolution()) {
+                    val pendingIntent = authorizationResult.pendingIntent
+                    if (pendingIntent == null) {
+                        driveIsAuthorizing = false
+                        driveAuthorizationError = "Google couldn't start Drive authorization."
+                    } else {
+                        driveAuthorizationLauncher.launch(
+                            IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                        )
+                    }
+                } else {
+                    val token = authorizationResult.accessToken
+                    driveIsAuthorizing = false
+                    if (token.isNullOrBlank()) {
+                        driveAuthorizationError = "Google did not return a Drive access token."
+                    } else {
+                        driveAccessToken = token
+                    }
+                }
+            }
+            .addOnFailureListener { exception ->
+                driveIsAuthorizing = false
+                driveAuthorizationError = exception.localizedMessage
+                    ?: "Couldn't authorize access to Google Drive."
+            }
     }
 
     Column(modifier = Modifier.fillMaxSize().background(ContentBackground)) {
         Box(modifier = Modifier.weight(1f)) {
-            if (isNowPlayingOpen && playingSong != null) {
+            if (isGoogleDriveScreenOpen) {
+                GoogleDriveImportScreen(
+                    accessToken = driveAccessToken,
+                    isAuthorizing = driveIsAuthorizing,
+                    authorizationError = driveAuthorizationError,
+                    importingFileId = driveImportingFileId,
+                    importedDriveSongs = driveImportedSongs.filterValues { it in importedSongs },
+                    importError = driveImportError,
+                    importMessage = driveImportMessage,
+                    onAuthorize = authorizeGoogleDrive,
+                    onImportFile = { file ->
+                        val token = driveAccessToken
+                        if (token != null && driveImportingFileId == null) {
+                            driveImportingFileId = file.id
+                            driveImportError = null
+                            driveImportMessage = null
+                            coroutineScope.launch {
+                                try {
+                                    val savedUri = withContext(Dispatchers.IO) {
+                                        downloadDriveFile(context, file, token)
+                                    }
+                                    importedSongs = (importedSongs + savedUri).distinct()
+                                    downloadedSongs = downloadedSongs + savedUri
+                                    driveImportedSongs = driveImportedSongs + (file.id to savedUri)
+                                    driveImportMessage = "Imported ${file.name}"
+                                } catch (exception: IOException) {
+                                    if (exception is DriveApiException && exception.statusCode == 401) {
+                                        driveAccessToken = null
+                                        driveAuthorizationError = "Drive access expired. Reconnect to continue."
+                                    } else {
+                                        driveImportError = "Couldn't import ${file.name}: " +
+                                            (exception.localizedMessage ?: "Drive request failed.")
+                                    }
+                                } finally {
+                                    driveImportingFileId = null
+                                }
+                            }
+                        }
+                    },
+                    onBack = {
+                        isGoogleDriveScreenOpen = false
+                        driveAccessToken = null
+                        driveAuthorizationError = null
+                        driveImportError = null
+                        driveImportMessage = null
+                    }
+                )
+            } else if (isNowPlayingOpen && playingSong != null) {
                 NowPlayingContent(
                     activity = activity,
                     songUri = playingSong!!.first,
@@ -229,7 +355,10 @@ fun MusicCafeApp(activity: MainActivity) {
                     },
                     onChooseGoogleDriveFiles = {
                         isImportScreenOpen = true
-                        chooseGoogleDriveFiles.launch(arrayOf("audio/*"))
+                        isGoogleDriveScreenOpen = true
+                        driveImportError = null
+                        driveImportMessage = null
+                        authorizeGoogleDrive()
                     }
                 )
             }
@@ -251,6 +380,8 @@ fun MusicCafeApp(activity: MainActivity) {
         BottomNavigationBar(selectedItem) { destination ->
             isNowPlayingOpen = false
             isImportScreenOpen = false
+            isGoogleDriveScreenOpen = false
+            driveAccessToken = null
             selectedPlaylist = null
             selectedItem = destination
         }

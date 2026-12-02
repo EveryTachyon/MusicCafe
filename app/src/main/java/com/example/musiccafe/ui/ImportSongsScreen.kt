@@ -105,6 +105,7 @@ fun ImportSongsContent(
         item {
             ImportSourceRow(
                 name = "This device",
+                description = "Browse music stored on your phone",
                 icon = Icons.Outlined.AudioFile,
                 onClick = onChooseAudioFiles
             )
@@ -112,6 +113,7 @@ fun ImportSongsContent(
         item {
             ImportSourceRow(
                 name = "Google Drive",
+                description = "Drive appears in Android's picker when available",
                 icon = Icons.Outlined.Cloud,
                 onClick = onChooseGoogleDriveFiles
             )
@@ -158,6 +160,7 @@ private fun DeviceAudioPickerContent(
 ) {
     val context = LocalContext.current
     var songs by remember { mutableStateOf<List<DeviceAudioFile>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
     var searchText by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("All") }
 
@@ -167,6 +170,7 @@ private fun DeviceAudioPickerContent(
                 song.copy(artwork = com.example.musiccafe.loadTrackMetadata(context, song.uri).artwork)
             }
         }
+        isLoading = false
     }
 
     val uniqueSongs = songs.distinctBy { song ->
@@ -195,7 +199,11 @@ private fun DeviceAudioPickerContent(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text("Choose songs", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-                Text("${importedSongs.size} already added", color = AccentGreen, fontSize = 14.sp)
+                Text(
+                    "${uniqueSongs.count { it.uri in importedSongs }} of ${uniqueSongs.size} on this device added",
+                    color = AccentGreen,
+                    fontSize = 14.sp
+                )
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
@@ -241,9 +249,22 @@ private fun DeviceAudioPickerContent(
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
-        if (uniqueSongs.isEmpty()) {
+        if (isLoading) {
+            Text("Loading music on this device…", color = SoftText, fontSize = 16.sp)
+        } else if (uniqueSongs.isEmpty()) {
             Text(
                 "No songs found on this device.",
+                color = SoftText,
+                fontSize = 16.sp,
+                modifier = Modifier.padding(top = 24.dp)
+            )
+        } else if (filteredSongs.isEmpty()) {
+            Text(
+                text = when {
+                    searchText.isNotBlank() -> "No songs match “$searchText”."
+                    selectedFilter == "Not added" -> "All songs on this device have been added."
+                    else -> "No added songs on this device yet."
+                },
                 color = SoftText,
                 fontSize = 16.sp,
                 modifier = Modifier.padding(top = 24.dp)
@@ -316,6 +337,7 @@ private fun formatDuration(durationMs: Long): String {
 @Composable
 fun ImportSourceRow(
     name: String,
+    description: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit
 ) {
@@ -335,6 +357,10 @@ fun ImportSourceRow(
             modifier = Modifier.width(34.dp)
         )
         Spacer(modifier = Modifier.width(18.dp))
-        Text(name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Column {
+            Text(name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(description, color = SoftText, fontSize = 14.sp)
+        }
     }
 }

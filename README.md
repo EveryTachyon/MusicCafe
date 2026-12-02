@@ -44,6 +44,17 @@ The main work is to:
 - Android SDK API 37
 - An Android emulator or a physical Android device
 
+## Google Drive Import Setup
+
+Google Drive import uses Google Identity authorization and the Drive API. Before testing it:
+
+1. Enable the Google Drive API in the Google Cloud project.
+2. Configure the OAuth consent screen and add your Google account as a test user while the app is in testing.
+3. Create an Android OAuth client for package `com.example.musiccafe` using the signing certificate SHA-1 for the build you will run.
+4. Install the app with that same signing certificate, then choose **Google Drive** from the import screen and grant read-only access.
+
+The debug SHA-1 depends on the development machine. A release build signed with another key needs a matching Android OAuth client. The app requests read-only Drive access. Visible audio files may be temporarily cached to read embedded artwork (100 MB per-file preview limit, 200 MB total cache); importing a selected file keeps a copy in app storage.
+
 ## Getting Started
 
 Open the project in Android Studio, allow Gradle to sync, and run the `app` configuration on an emulator or connected device.
