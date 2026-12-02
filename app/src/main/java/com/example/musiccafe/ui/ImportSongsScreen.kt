@@ -62,10 +62,7 @@ fun ImportSongsContent(
     onCloseDevicePicker: () -> Unit,
     onAddDeviceSong: (Uri) -> Unit,
     onChooseGoogleDriveFiles: () -> Unit,
-    onDownloadYoutube: (String) -> Unit,
-    onDeleteAllDownloads: () -> Unit,
-    isDownloading: Boolean,
-    downloadError: String?
+    onDeleteAllDownloads: () -> Unit
 ) {
     val context = LocalContext.current
     if (isDevicePickerOpen) {
@@ -76,7 +73,6 @@ fun ImportSongsContent(
         )
         return
     }
-    var youtubeUrl by remember { mutableStateOf("") }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -120,41 +116,17 @@ fun ImportSongsContent(
                 onClick = onChooseGoogleDriveFiles
             )
         }
-        item {
-            Column(
-                modifier = Modifier.fillMaxWidth().background(CardBackground, RoundedCornerShape(16.dp)).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("YouTube", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                BasicTextField(
-                    value = youtubeUrl,
-                    onValueChange = { youtubeUrl = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF121212), RoundedCornerShape(8.dp)).padding(14.dp),
-                    decorationBox = { innerTextField ->
-                        if (youtubeUrl.isBlank()) Text("Paste a YouTube link", color = SoftText, fontSize = 16.sp)
-                        innerTextField()
-                    }
-                )
-                Text(
-                    text = if (isDownloading) "Downloading..." else "DOWNLOAD",
-                    color = if (youtubeUrl.isBlank() || isDownloading) SoftText else AccentGreen,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable(enabled = youtubeUrl.isNotBlank() && !isDownloading) {
-                        onDownloadYoutube(youtubeUrl.trim())
-                    }
-                )
-                downloadError?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 14.sp) }
+        if (downloadedSongs.isNotEmpty()) {
+            item {
                 Text(
                     text = "DELETE DOWNLOADED FILES (${downloadedSongs.size})",
-                    color = if (downloadedSongs.isEmpty()) SoftText else Color(0xFFFF8A80),
+                    color = Color(0xFFFF8A80),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable(enabled = downloadedSongs.isNotEmpty()) {
-                        showDeleteDialog = true
-                    }
+                    modifier = Modifier
+                        .background(CardBackground, RoundedCornerShape(12.dp))
+                        .clickable { showDeleteDialog = true }
+                        .padding(16.dp)
                 )
             }
         }

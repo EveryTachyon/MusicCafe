@@ -23,10 +23,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,14 +45,12 @@ import com.example.musiccafe.loadDownloadedSongs
 import com.example.musiccafe.loadPlaylists
 import com.example.musiccafe.loadRecentlyPlayed
 import com.example.musiccafe.addRecentlyPlayed
-import com.example.musiccafe.downloadYoutubeAudio
 import com.example.musiccafe.deleteDownloadedSong
 import com.example.musiccafe.deleteAllDownloadedSongs
 import com.example.musiccafe.loadImportedSongs
 import com.example.musiccafe.persistReadPermission
 import com.example.musiccafe.saveDownloadedSongs
 import com.example.musiccafe.savePlaylists
-import kotlinx.coroutines.launch
 import com.example.musiccafe.saveImportedSongs
 
 @Composable
@@ -72,10 +68,7 @@ fun MusicCafeApp(activity: MainActivity) {
     var isRepeatEnabled by remember { mutableStateOf(false) }
     var isNowPlayingOpen by remember { mutableStateOf(false) }
     var downloadedSongs by remember { mutableStateOf(loadDownloadedSongs(context)) }
-    var isDownloading by remember { mutableStateOf(false) }
-    var downloadError by remember { mutableStateOf<String?>(null) }
     var isDevicePickerOpen by remember { mutableStateOf(false) }
-    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(importedSongs) {
         saveImportedSongs(context, importedSongs)
@@ -237,42 +230,7 @@ fun MusicCafeApp(activity: MainActivity) {
                     onChooseGoogleDriveFiles = {
                         isImportScreenOpen = true
                         chooseGoogleDriveFiles.launch(arrayOf("audio/*"))
-                    },
-                    onDownloadYoutube = { url ->
-                    coroutineScope.launch {
-                        isDownloading = true
-                        downloadError = null
-                        runCatching { downloadYoutubeAudio(context, url) }
-                            .onSuccess { track ->
-                                importedSongs = (importedSongs + track.uri).distinct()
-                                downloadedSongs = downloadedSongs + track.uri
-                                val youtubePlaylist = playlists.firstOrNull { it.name == "YouTube Downloads" }
-                                playlists = if (youtubePlaylist == null) {
-                                    playlists + Playlist("YouTube Downloads", setOf(track.uri))
-                                } else {
-                                    playlists.map { playlist ->
-                                        if (playlist.name == "YouTube Downloads") {
-                                            playlist.copy(songs = playlist.songs + track.uri)
-                                        } else {
-                                            playlist
-                                        }
-                                    }
-                                }
-                            }
-                            .onFailure {
-                                Log.e("MusicCafeDownload", "YouTube download failed", it)
-                                downloadError = when {
-                                    it.message?.contains("video link", ignoreCase = true) == true -> it.message
-                                    it.message?.contains("no audio", ignoreCase = true) == true -> "This video has no downloadable audio."
-                                    it.message?.contains("URL not accepted", ignoreCase = true) == true -> "YouTube rejected this link. Try a public video link."
-                                    else -> "Could not download this video. Check the link and your internet connection."
-                                }
-                            }
-                        isDownloading = false
                     }
-                    },
-                    isDownloading = isDownloading,
-                    downloadError = downloadError
                 )
             }
         }
@@ -360,10 +318,7 @@ private fun LandingContent(
     onEditPlaylist: () -> Unit,
     playlists: List<Playlist>,
     onSavePlaylist: (String, Set<Uri>) -> Unit,
-    onChooseGoogleDriveFiles: () -> Unit,
-    onDownloadYoutube: (String) -> Unit,
-    isDownloading: Boolean,
-    downloadError: String?
+    onChooseGoogleDriveFiles: () -> Unit
 ) {
     if (isImportScreenOpen) {
         ImportSongsContent(
@@ -375,10 +330,7 @@ private fun LandingContent(
             onCloseDevicePicker = onCloseDevicePicker,
             onAddDeviceSong = onAddDeviceSong,
             onChooseGoogleDriveFiles = onChooseGoogleDriveFiles,
-            onDownloadYoutube = onDownloadYoutube,
-            onDeleteAllDownloads = onDeleteAllDownloads,
-            isDownloading = isDownloading,
-            downloadError = downloadError
+            onDeleteAllDownloads = onDeleteAllDownloads
         )
         return
     }
