@@ -62,10 +62,7 @@ fun ImportSongsContent(
     onCloseDevicePicker: () -> Unit,
     onAddDeviceSong: (Uri) -> Unit,
     onChooseGoogleDriveFiles: () -> Unit,
-    onDownloadYoutube: (String) -> Unit,
-    onDeleteAllDownloads: () -> Unit,
-    isDownloading: Boolean,
-    downloadError: String?
+    onDeleteAllDownloads: () -> Unit
 ) {
     val context = LocalContext.current
     if (isDevicePickerOpen) {
@@ -76,7 +73,6 @@ fun ImportSongsContent(
         )
         return
     }
-    var youtubeUrl by remember { mutableStateOf("") }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -109,6 +105,7 @@ fun ImportSongsContent(
         item {
             ImportSourceRow(
                 name = "This device",
+                description = "Browse music stored on your phone",
                 icon = Icons.Outlined.AudioFile,
                 onClick = onChooseAudioFiles
             )
@@ -116,45 +113,22 @@ fun ImportSongsContent(
         item {
             ImportSourceRow(
                 name = "Google Drive",
+                description = "Drive appears in Android's picker when available",
                 icon = Icons.Outlined.Cloud,
                 onClick = onChooseGoogleDriveFiles
             )
         }
-        item {
-            Column(
-                modifier = Modifier.fillMaxWidth().background(CardBackground, RoundedCornerShape(16.dp)).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("YouTube", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                BasicTextField(
-                    value = youtubeUrl,
-                    onValueChange = { youtubeUrl = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF121212), RoundedCornerShape(8.dp)).padding(14.dp),
-                    decorationBox = { innerTextField ->
-                        if (youtubeUrl.isBlank()) Text("Paste a YouTube link", color = SoftText, fontSize = 16.sp)
-                        innerTextField()
-                    }
-                )
-                Text(
-                    text = if (isDownloading) "Downloading..." else "DOWNLOAD",
-                    color = if (youtubeUrl.isBlank() || isDownloading) SoftText else AccentGreen,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable(enabled = youtubeUrl.isNotBlank() && !isDownloading) {
-                        onDownloadYoutube(youtubeUrl.trim())
-                    }
-                )
-                downloadError?.let { Text(it, color = Color(0xFFFF8A80), fontSize = 14.sp) }
+        if (downloadedSongs.isNotEmpty()) {
+            item {
                 Text(
                     text = "DELETE DOWNLOADED FILES (${downloadedSongs.size})",
-                    color = if (downloadedSongs.isEmpty()) SoftText else Color(0xFFFF8A80),
+                    color = Color(0xFFFF8A80),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable(enabled = downloadedSongs.isNotEmpty()) {
-                        showDeleteDialog = true
-                    }
+                    modifier = Modifier
+                        .background(CardBackground, RoundedCornerShape(12.dp))
+                        .clickable { showDeleteDialog = true }
+                        .padding(16.dp)
                 )
             }
         }
@@ -186,6 +160,7 @@ private fun DeviceAudioPickerContent(
 ) {
     val context = LocalContext.current
     var songs by remember { mutableStateOf<List<DeviceAudioFile>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
     var searchText by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("All") }
 
@@ -195,6 +170,7 @@ private fun DeviceAudioPickerContent(
                 song.copy(artwork = com.example.musiccafe.loadTrackMetadata(context, song.uri).artwork)
             }
         }
+        isLoading = false
     }
 
     val uniqueSongs = songs.distinctBy { song ->
@@ -223,7 +199,11 @@ private fun DeviceAudioPickerContent(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text("Choose songs", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-                Text("${importedSongs.size} already added", color = AccentGreen, fontSize = 14.sp)
+                Text(
+                    "${uniqueSongs.count { it.uri in importedSongs }} of ${uniqueSongs.size} on this device added",
+                    color = AccentGreen,
+                    fontSize = 14.sp
+                )
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
@@ -269,9 +249,22 @@ private fun DeviceAudioPickerContent(
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
-        if (uniqueSongs.isEmpty()) {
+        if (isLoading) {
+            Text("Loading music on this device…", color = SoftText, fontSize = 16.sp)
+        } else if (uniqueSongs.isEmpty()) {
             Text(
                 "No songs found on this device.",
+                color = SoftText,
+                fontSize = 16.sp,
+                modifier = Modifier.padding(top = 24.dp)
+            )
+        } else if (filteredSongs.isEmpty()) {
+            Text(
+                text = when {
+                    searchText.isNotBlank() -> "No songs match “$searchText”."
+                    selectedFilter == "Not added" -> "All songs on this device have been added."
+                    else -> "No added songs on this device yet."
+                },
                 color = SoftText,
                 fontSize = 16.sp,
                 modifier = Modifier.padding(top = 24.dp)
@@ -344,6 +337,7 @@ private fun formatDuration(durationMs: Long): String {
 @Composable
 fun ImportSourceRow(
     name: String,
+    description: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit
 ) {
@@ -363,6 +357,10 @@ fun ImportSourceRow(
             modifier = Modifier.width(34.dp)
         )
         Spacer(modifier = Modifier.width(18.dp))
-        Text(name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Column {
+            Text(name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(description, color = SoftText, fontSize = 14.sp)
+        }
     }
 }

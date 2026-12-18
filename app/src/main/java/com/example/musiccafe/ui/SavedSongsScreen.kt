@@ -173,7 +173,7 @@ fun SavedSongsContent(
         }
         if (importedSongs.isEmpty()) {
             item {
-                Text("No songs yet. Import audio or download a YouTube video.", color = SoftText, fontSize = 17.sp)
+                Text("No songs yet. Import audio to get started.", color = SoftText, fontSize = 17.sp)
             }
         }
         items(visibleSongs, key = { track -> track.uri.toString() }) { track ->

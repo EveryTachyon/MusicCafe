@@ -46,7 +46,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation("androidx.media:media:1.6.0")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.24.1")
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

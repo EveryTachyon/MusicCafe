@@ -76,6 +76,7 @@ fun displayName(contentResolver: ContentResolver, uri: Uri): String {
 private const val APP_STORAGE_PREFS = "musiccafe_preferences"
 private const val IMPORTED_SONGS_KEY = "imported_songs"
 private const val DOWNLOADED_SONGS_KEY = "downloaded_songs"
+private const val DRIVE_IMPORTED_SONGS_KEY = "drive_imported_songs"
 private const val PLAYLISTS_KEY = "playlists"
 private const val RECENTLY_PLAYED_KEY = "recently_played"
 private const val MAX_RECENTLY_PLAYED = 5
@@ -120,6 +121,30 @@ fun loadDownloadedSongs(context: Context): Set<Uri> {
     return (prefs.getStringSet(DOWNLOADED_SONGS_KEY, emptySet()) ?: emptySet())
         .mapNotNull { uriString -> runCatching { Uri.parse(uriString) }.getOrNull() }
         .toSet()
+}
+
+fun saveDriveImportedSongs(context: Context, songs: Map<String, Uri>) {
+    val encoded = songs.map { (driveId, uri) -> "$driveId|$uri" }.toSet()
+    context.getSharedPreferences(APP_STORAGE_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putStringSet(DRIVE_IMPORTED_SONGS_KEY, encoded)
+        .apply()
+}
+
+fun loadDriveImportedSongs(context: Context): Map<String, Uri> {
+    val values = context.getSharedPreferences(APP_STORAGE_PREFS, Context.MODE_PRIVATE)
+        .getStringSet(DRIVE_IMPORTED_SONGS_KEY, emptySet()) ?: emptySet()
+    return values.mapNotNull { value ->
+        val separator = value.indexOf('|')
+        if (separator <= 0) {
+            null
+        } else {
+            val driveId = value.substring(0, separator)
+            runCatching { Uri.parse(value.substring(separator + 1)) }
+                .getOrNull()
+                ?.let { driveId to it }
+        }
+    }.toMap()
 }
 
 fun deleteDownloadedSong(uri: Uri): Boolean {

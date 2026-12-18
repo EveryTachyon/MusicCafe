@@ -13,3 +13,23 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+
+# Android build artifacts
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local editor and agent trust settings
+.vscode/settings.json
